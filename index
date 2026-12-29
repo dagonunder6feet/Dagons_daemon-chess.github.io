@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>デーモンチェス</title>
+<meta name="claude:search" content="9×9の盤で遊ぶ非対称ボードゲーム。冒険者と兵士がデーモンを追い詰める、フォックス&ヘンズ風のブラウザミニゲーム。CPU対戦と二人対戦に対応。">
+<style>
+:root{--bg:#f3efe6;--ink:#26211b;--sub:#6d6459;--panel:#fffdf8;--line:#cbbfa9;--c1:#eadfc8;--c2:#dccdb0;--adv:#1f5fa8;--sol:#3d6b3a;--dem:#9e2b25;--mark:#e3a21a}
+@media (prefers-color-scheme:dark){:root{--bg:#17151a;--ink:#ece6da;--sub:#a59d91;--panel:#221f26;--line:#4a434f;--c1:#35303a;--c2:#2b2730;--adv:#4f94e0;--sol:#66a05f;--dem:#d0524a;--mark:#f0b63c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.6}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;margin:0 0 8px;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;letter-spacing:.08em}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+button,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 12px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+label{font-size:.9rem}
+#status{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:4.2em;font-weight:600}
+#count{font-size:.9rem;color:var(--sub)}
+#board{display:grid;grid-template-columns:1.4em repeat(9,1fr);gap:2px;margin-top:8px}
+.hd{display:flex;align-items:center;justify-content:center;font-size:.8rem;color:var(--sub)}
+.cell{aspect-ratio:1;padding:0;border:0;border-radius:4px;background:var(--c1);position:relative;display:flex;align-items:center;justify-content:center;min-width:0}
+.cell.alt{background:var(--c2)}
+.cell.wall{background:repeating-linear-gradient(0deg,var(--sub) 0 30%,var(--line) 30% 36%);cursor:default}
+.cell.zone{box-shadow:inset 0 0 0 2px var(--mark)}
+.cell.move::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:var(--mark);opacity:.85}
+.cell.move.occ::after{width:92%;height:92%;background:none;border:3px solid var(--mark)}
+.cell.sel{outline:3px solid var(--mark);outline-offset:-3px}
+.cell.last{box-shadow:inset 0 0 0 2px var(--dem)}
+.p{width:80%;height:80%;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:clamp(14px,4.6vw,24px)}
+.p.a{background:var(--adv)}.p.s{background:var(--sol);border-radius:18%}.p.d{background:var(--dem)}
+details{margin-top:12px;font-size:.92rem}
+summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>デーモンチェス</h1>
+<div class="row">
+  <label>ステージ <select id="stage"></select></label>
+  <span id="progress" style="font-size:.85rem;font-weight:600"></span>
+  <span id="note" style="font-size:.85rem;color:var(--sub)"></span>
+</div>
+<div class="row">
+  <label>対戦 <select id="mode"><option value="cpu">対CPU（デーモン）</option><option value="pvp">二人で対戦</option></select></label>
+</div>
+<div id="status" role="status" aria-live="polite"></div>
+<div id="count"></div>
+<div id="board"></div>
+<div class="row">
+  <button id="auto">おまかせ配置</button>
+  <button id="undo">一手戻す</button>
+  <button id="reset">最初から</button>
+  <button id="next">次のステージ</button>
+</div>
+<details open>
+<summary>ルール</summary>
+<ul>
+<li>クリア：対CPUで冒険者側が勝つと✓が付きます（記録はこのブラウザに保存）。★は難しさの目安です。</li>
+<li>壁：冒険者と兵士は入れません。デーモンは壁を飛び越え、その先の最初のマスへ移動します（そこにいる兵士も取れます）。先が盤の外や塞がったマスなら、その方向には動けません。</li>
+<li>配置：冒険者＠と兵士8体は盤の外周（1・9の段、A・Iの列）。デーモン悪は中央3×3（D4〜F6）。</li>
+<li>手番：冒険者 → デーモン → 兵士（1体だけ）。各駒は1マス進みます。</li>
+<li>冒険者とデーモンは8方向、兵士は縦横の4方向。</li>
+<li>デーモンは冒険者から逃げます（同じ遠さなら、守られていない兵士に近づきます）。隣接する（斜めを含む）兵士を取れるときは必ず取ります。</li>
+<li>冒険者軍の勝ち：デーモンが動けなくなる（盤のどこでも）。</li>
+<li>デーモンの勝ち：兵士が残り1体以下になる、またはステージごとの制限ターンを逃げ切る。</li>
+<li>連携の守り：縦横の隣に味方（兵士か冒険者）がいる兵士は取られません。</li>
+</ul>
+</details>
+</main>
+<script>
+/*ENGINE*/
+const N=9, D8=[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]], D4=[[-1,0],[1,0],[0,-1],[0,1]];
+const inB=(r,c)=>r>=0&&r<N&&c>=0&&c<N;
+// ステージ：#が壁。冒険者と兵士は通れず、デーモンは飛び越える
+const STAGES=[
+ {level:1,name:'平原',limit:80,note:'壁なし。基本の形。',map:['.........','.........','.........','.........','.........','.........','.........','.........','.........']},
+ {level:1,name:'上下の城壁',limit:60,note:'上下の端の壁を行き止まりにする。',map:['...###...','.........','.........','.........','.........','.........','.........','.........','...###...']},
+ {level:1,name:'四方の門',limit:70,note:'盤の端の壁を使って囲む。',map:['....#....','.........','.........','.........','#.......#','.........','.........','.........','....#....']},
+ {level:1,name:'左右の城壁',limit:80,note:'左右の端の壁を行き止まりに使う。',map:['.........','.........','.........','#.......#','#.......#','#.......#','.........','.........','.........']},
+ {level:1,name:'二本の川',limit:100,note:'上下の横壁が盤を区切る。',map:['.........','.........','...###...','.........','.........','.........','...###...','.........','.........']},
+ {level:1,name:'六本柱',limit:80,note:'上下3本ずつの柱を足場にする。',map:['.........','.........','..#.#.#..','.........','.........','.........','..#.#.#..','.........','.........']},
+ {level:2,name:'十字砦',limit:90,note:'中央の十字が移動を分ける。',map:['.........','.........','....#....','.........','..#...#..','.........','....#....','.........','.........']},
+ {level:2,name:'九本の杭',limit:130,note:'飛び越えを読んで着地点を塞ぐ。',map:['.........','.........','..#.#.#..','.........','..#.#.#..','.........','..#.#.#..','.........','.........']},
+ {level:2,name:'左右の塔',limit:100,note:'端の通路に追い込む。',map:['.........','.........','.........','.#.....#.','.#.....#.','.#.....#.','.........','.........','.........']},
+ {level:2,name:'双子の塔',limit:100,note:'4つの短い塔の間で囲む。',map:['.........','.........','..#...#..','..#...#..','.........','..#...#..','..#...#..','.........','.........']},
+ {level:2,name:'関所',limit:100,note:'中央だけが開いた関所へ誘い込む。',map:['.........','.........','.........','.........','###...###','.........','.........','.........','.........']},
+ {level:2,name:'突き出し壁',limit:90,note:'辺から伸びる壁を袋小路にする。',map:['....#....','....#....','.........','.........','##.....##','.........','.........','....#....','....#....']},
+ {level:2,name:'四本柱',limit:80,note:'柱を背にして囲む。',map:['.........','.........','..#...#..','.........','.........','.........','..#...#..','.........','.........']},
+ {level:2,name:'星',limit:150,note:'門と柱が散らばる盤面。',map:['....#....','....#....','..#...#..','.........','##.....##','.........','..#...#..','....#....','....#....']},
+ {level:2,name:'双塔',limit:110,note:'左右の塔を盾にする。',map:['.........','.........','.........','..#...#..','..#...#..','..#...#..','.........','.........','.........']},
+ {level:2,name:'中央の塔',limit:90,note:'中央の大きな壁を回り込んで追う。',map:['.........','.........','.........','...##....','...##....','.........','.........','.........','.........']},
+ {level:3,name:'縦の大壁',limit:120,note:'長い壁の左右を使い分ける。',map:['.........','.........','....#....','....#....','....#....','....#....','....#....','.........','.........']},
+ {level:3,name:'双子の回廊',limit:100,note:'2本の縦の壁で通路ができる。',map:['.........','.........','.........','..#...#..','..#...#..','..#...#..','.........','.........','.........']},
+ {level:3,name:'四つの鉤',limit:100,note:'かぎ形の壁へ追い込む。',map:['.........','.........','..##.##..','..#...#..','.........','..#...#..','..##.##..','.........','.........']},
+ {level:3,name:'半月',limit:150,note:'弧を描く壁の内側へ誘う。',map:['.........','...###...','..#...#..','.#.....#.','.........','.........','...###...','.........','.........']},
+ {level:3,name:'中州',limit:90,note:'中央の島を回って追う。',map:['.........','.........','.........','...###...','.........','...###...','.........','.........','.........']},
+ {level:3,name:'内庭',limit:110,note:'四方に口のある庭を攻略する。',map:['.........','.........','..##.##..','..#...#..','.........','..#...#..','..##.##..','.........','.........']},
+ {level:3,name:'菱形',limit:130,note:'斜めに並ぶ壁の隙間を読む。',map:['.........','.........','....#....','...#.....','..#...#..','.....#...','....#....','.........','.........']},
+ {level:3,name:'二の字',limit:130,note:'2本の長い横壁の内と外を使う。',map:['.........','.........','..#####..','.........','.........','.........','..#####..','.........','.........']},
+ {level:3,name:'中央の城壁',limit:110,note:'盤の中央を壁が分ける。',map:['.........','.........','.........','.........','..#####..','.........','.........','.........','.........']},
+ {level:3,name:'門柱',limit:120,note:'並ぶ門柱の隙間を塞ぐ。',map:['.........','....#....','..#...#..','..#...#..','.........','..#...#..','..#...#..','....#....','.........']},
+ {level:3,name:'細道',limit:130,note:'上下の細い通路で挟む。',map:['...#.#...','...#.#...','...#.#...','.........','.........','.........','...#.#...','...#.#...','...#.#...']},
+ {level:3,name:'架け橋',limit:150,note:'中央の一点だけ開いた壁を使う。',map:['.........','.........','.........','.........','####.####','.........','.........','.........','.........']},
+ {level:3,name:'川の字',limit:150,note:'3本の縦壁の間を追い詰める。',map:['.........','.........','..#.#.#..','..#.#.#..','..#.#.#..','..#.#.#..','..#.#.#..','.........','.........']},
+ {level:3,name:'中央の杭',limit:150,note:'中央の1本を軸に回り込む。',map:['#.......#','.........','.........','.........','....#....','.........','.........','.........','#.......#']}
+];
+const isWall=(s,r,c)=>inB(r,c)&&STAGES[s.stage||0].map[r][c]==='#';
+// デーモンの1歩先。壁が続くあいだは飛び越える
+function step(s,r,c,dr,dc){do{r+=dr;c+=dc}while(isWall(s,r,c));return{r,c}}
+const same=(a,r,c)=>!!a&&a.r===r&&a.c===c;
+const solAt=(s,r,c)=>s.sol.findIndex(p=>p.r===r&&p.c===c);
+const dist=(a,b)=>Math.max(Math.abs(a.r-b.r),Math.abs(a.c-b.c));
+const perimeter=(r,c)=>r===0||r===8||c===0||c===8;
+const center=(r,c)=>r>=3&&r<=5&&c>=3&&c<=5;
+const guarded=(s,p)=>D4.some(([dr,dc])=>same(s.adv,p.r+dr,p.c+dc)||solAt(s,p.r+dr,p.c+dc)>=0);
+// 冒険者は8方向。デーモンのマスには入れない
+function advMoves(s){return D8.map(([dr,dc])=>({r:s.adv.r+dr,c:s.adv.c+dc})).filter(p=>inB(p.r,p.c)&&!isWall(s,p.r,p.c)&&solAt(s,p.r,p.c)<0&&!same(s.dem,p.r,p.c))}
+function solMoves(s,i){const q=s.sol[i];return D4.map(([dr,dc])=>({r:q.r+dr,c:q.c+dc})).filter(p=>inB(p.r,p.c)&&!isWall(s,p.r,p.c)&&solAt(s,p.r,p.c)<0&&!same(s.adv,p.r,p.c)&&!same(s.dem,p.r,p.c))}
+// デーモンは8方向1マス。兵士を取れるときは必ず取る
+function demMoves(s){const m=D8.map(([dr,dc])=>step(s,s.dem.r,s.dem.c,dr,dc)).filter(p=>{
+    if(!inB(p.r,p.c)||same(s.adv,p.r,p.c))return false;
+    const i=solAt(s,p.r,p.c);return i<0||!s.guard||!guarded(s,s.sol[i])});
+  const eat=m.filter(p=>solAt(s,p.r,p.c)>=0);return eat.length?eat:m}
+// どこであっても、動けなくなった時点でデーモンの負け
+const cornered=s=>!!s.dem&&!demMoves(s).length;
+const clone=s=>({adv:s.adv&&{...s.adv},dem:s.dem&&{...s.dem},sol:s.sol.map(p=>({...p})),guard:s.guard,stage:s.stage});
+function applyDem(s,m){const n=clone(s),i=solAt(n,m.r,m.c);if(i>=0)n.sol.splice(i,1);n.dem={...m};return n}
+// 冒険者から最も遠いマスへ逃げる。同じ遠さなら、守られていない兵士に近いマスを選ぶ
+function chooseDemon(s){
+  const prey=s.sol.filter(p=>!guarded(s,p));let best=null,bv=-Infinity;
+  for(const m of demMoves(s)){const near=prey.length?Math.min(...prey.map(p=>dist(m,p))):9;
+    const v=dist(m,s.adv)*1000-near*100+Math.random();if(v>bv){bv=v;best=m}}
+  return best}
+function demonStart(s){let best=[],bd=-1;for(let r=3;r<=5;r++)for(let c=3;c<=5;c++){if(isWall(s,r,c))continue;const d=dist(s.adv,{r,c})*10+Math.abs(s.adv.r-r)+Math.abs(s.adv.c-c);if(d>bd){bd=d;best=[{r,c}]}else if(d===bd)best.push({r,c})}return best[Math.random()*best.length|0]}
+function autoSetup(stage){const s={stage},used=[];
+  const pick=([r,c])=>{let best,bd=99;for(let y=0;y<N;y++)for(let x=0;x<N;x++){if(!perimeter(y,x)||isWall(s,y,x)||used.some(p=>p.r===y&&p.c===x))continue;const d=Math.abs(y-r)+Math.abs(x-c);if(d<bd){bd=d;best={r:y,c:x}}}used.push(best);return best};
+  const adv=pick([8,4]);return{adv,sol:[[0,1],[0,4],[0,7],[4,0],[4,8],[8,1],[8,7],[0,0]].map(pick)}}
+/*END*/
+const $=id=>document.getElementById(id);
+let S,phase,sel,turn,history,last,winner,busy=null;
+const name=p=>'ABCDEFGHI'[p.c]+(p.r+1);
+const cpu=()=>$('mode').value==='cpu';
+// クリア記録（この端末のブラウザに保存）。並べ替えても残るようにステージ名で持つ
+const KEY='demon-chess-cleared';let cleared={};
+try{cleared=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+const label=(t,i)=>`${cleared[t.name]?'✓ ':''}${i+1}. ${t.name} ${'★'.repeat(t.level)}`;
+STAGES.forEach((t,i)=>$('stage').add(new Option(label(t,i),i)));
+function record(){
+  const n=STAGES[S.stage].name;cleared[n]=Math.min(cleared[n]||turn,turn);
+  try{localStorage.setItem(KEY,JSON.stringify(cleared))}catch(e){}
+  $('stage').options[S.stage].text=label(STAGES[S.stage],S.stage)}
+function reset(){clearTimeout(busy);busy=null;S={adv:null,sol:[],dem:null,guard:true,stage:+$('stage').value};phase='placeA';sel=null;turn=1;history=[];last='';winner=null;render()}
+function save(){history.push(JSON.stringify({S,phase,turn,last}))}
+function undo(){
+  if(busy){clearTimeout(busy);busy=null}
+  if(!history.length)return;
+  const h=JSON.parse(history.pop());({S,phase,turn,last}=h);sel=null;winner=null;
+  if(phase==='adv')sel='adv';
+  render()}
+function win(who,why){winner={who,why};phase='end';sel=null;if(who==='冒険者軍'&&cpu())record()}
+function toAdv(){phase='adv';if(!advMoves(S).length){toDem();return}sel='adv'}
+function toDem(){
+  phase='dem';sel=null;
+  if(cpu())busy=setTimeout(()=>{busy=null;moveDemon(chooseDemon(S));render()},550);
+  else sel='dem'}
+function toSol(){phase='sol';sel=null;if(!S.sol.some((_,i)=>solMoves(S,i).length))endTurn()}
+function endTurn(){if(turn>=STAGES[S.stage].limit){win('デーモン',`${turn}ターンを逃げ切りました。`);return}turn++;toAdv()}
+function moveDemon(m){
+  const before=S.sol.length,from=name(S.dem);S=applyDem(S,m);
+  last=`デーモン ${from}→${name(m)}`+(S.sol.length<before?'（兵士を捕食）':'');
+  if(S.sol.length<=1){win('デーモン','兵士を失い、もう包囲できません。');return}
+  toSol()}
+const trapped=()=>win('冒険者軍','デーモンは追い詰められて動けません。');
+function placeDemon(p){S.dem=p;last=`デーモンは${name(p)}に出現`;toAdv()}
+function afterSoldiers(){phase='placeD';if(cpu())placeDemon(demonStart(S))}
+function targets(){
+  if(phase==='adv')return advMoves(S);
+  if(phase==='sol'&&sel!==null)return solMoves(S,sel);
+  if(phase==='dem'&&!cpu())return demMoves(S);
+  return[]}
+function click(r,c){
+  const p={r,c};
+  if(phase==='placeA'){if(perimeter(r,c)&&!isWall(S,r,c)){save();S.adv=p;phase='placeS'}}
+  else if(phase==='placeS'){if(perimeter(r,c)&&!isWall(S,r,c)&&!same(S.adv,r,c)&&solAt(S,r,c)<0){save();S.sol.push(p);if(S.sol.length===8)afterSoldiers()}}
+  else if(phase==='placeD'){if(center(r,c)&&!isWall(S,r,c)){save();placeDemon(p)}}
+  else if(phase==='adv'||phase==='sol'||(phase==='dem'&&!cpu())){
+    const ok=targets().some(t=>t.r===r&&t.c===c);
+    if(phase==='sol'){const i=solAt(S,r,c);if(i>=0){sel=solMoves(S,i).length?i:null;render();return}}
+    if(!ok)return;
+    save();
+    if(phase==='adv'){S.adv=p;if(cornered(S))trapped();else toDem()}
+    else if(phase==='sol'){S.sol[sel]=p;if(cornered(S))trapped();else endTurn()}
+    else moveDemon(p);
+  }
+  render()}
+function status(){
+  if(phase==='placeA')return'配置：外周のマスをタップして冒険者＠を置いてください。';
+  if(phase==='placeS')return`配置：外周に兵士を置いてください（残り${8-S.sol.length}体）。`;
+  if(phase==='placeD')return'配置：デーモン側は中央3×3に悪を置いてください。';
+  if(phase==='end')return`${winner.who}の勝利！ ${winner.why}`;
+  if(phase==='adv')return`第${turn}ターン：冒険者の移動先を選んでください。`;
+  if(phase==='sol')return`第${turn}ターン：兵士を1体選び、移動先を選んでください。`;
+  return cpu()?'デーモンが動いています…':`第${turn}ターン：デーモンの移動先を選んでください。`}
+function render(){
+  const b=$('board'),t=targets();b.textContent='';
+  const hd=x=>{const e=document.createElement('div');e.className='hd';e.textContent=x;b.appendChild(e)};
+  hd('');[...'ABCDEFGHI'].forEach(hd);
+  for(let r=0;r<N;r++){hd(r+1);for(let c=0;c<N;c++){
+    const e=document.createElement('button');e.className='cell'+((r+c)%2?' alt':'');
+    let k='',ch='',label='空き';
+    const wall=isWall(S,r,c);if(wall){e.classList.add('wall');label='壁'}
+    if(same(S.adv,r,c)){k='a';ch='＠';label='冒険者'}else if(solAt(S,r,c)>=0){k='s';ch='兵';label='兵士'}else if(same(S.dem,r,c)){k='d';ch='悪';label='デーモン'}
+    if(k){const x=document.createElement('span');x.className='p '+k;x.textContent=ch;e.appendChild(x);e.classList.add('occ')}
+    if(((phase==='placeA'||phase==='placeS')&&perimeter(r,c)&&!k&&!wall)||(phase==='placeD'&&center(r,c)&&!wall))e.classList.add('zone');
+    if(t.some(m=>m.r===r&&m.c===c))e.classList.add('move');
+    if((phase==='adv'&&k==='a')||(phase==='sol'&&sel!==null&&same(S.sol[sel],r,c))||(phase==='dem'&&!cpu()&&k==='d'))e.classList.add('sel');
+    e.setAttribute('aria-label',name({r,c})+' '+label);e.onclick=()=>click(r,c);b.appendChild(e)}}
+  $('status').textContent=status();
+  $('note').textContent=`${STAGES[S.stage].note}（制限${STAGES[S.stage].limit}ターン）`+(cleared[STAGES[S.stage].name]?` ✓クリア済み（最短${cleared[STAGES[S.stage].name]}ターン）`:'');
+  $('progress').textContent=`クリア ${STAGES.filter(t=>cleared[t.name]).length}/${STAGES.length}`;
+  $('next').hidden=!(phase==='end'&&winner.who==='冒険者軍'&&S.stage<STAGES.length-1);
+  $('count').textContent=`ターン ${turn}/${STAGES[S.stage].limit}　｜　兵士 ${S.sol.length}/8`+(last?`　｜　${last}`:'');
+  $('auto').disabled=!(phase==='placeA'||phase==='placeS');
+  $('undo').disabled=!history.length;}
+$('auto').onclick=()=>{save();const a=autoSetup(S.stage);S.adv=a.adv;S.sol=a.sol;afterSoldiers();render()};
+$('undo').onclick=undo;$('reset').onclick=reset;
+$('mode').onchange=reset;$('stage').onchange=reset;
+$('next').onclick=()=>{$('stage').value=S.stage+1;reset()};
+const ids=['mode','stage'];
+window.claude?.hot?.snapshot(()=>({v:3,S,phase,turn,last,winner,history,o:ids.map(i=>$(i).type==='checkbox'?$(i).checked:$(i).value)}));
+// 並べ替え前の途中状態は、ステージ番号を新しい番号に直す
+const OLD=["平原", "四本柱", "中央の城壁", "双子の回廊", "四方の門", "十字砦", "二本の川", "左右の城壁", "九本の杭", "四つの鉤", "中央の塔", "六本柱", "関所", "内庭", "縦の大壁", "菱形"];
+const V2=["平原", "四方の門", "左右の城壁", "二本の川", "六本柱", "十字砦", "九本の杭", "関所", "四本柱", "中央の塔", "縦の大壁", "双子の回廊", "四つの鉤", "内庭", "菱形", "中央の城壁"];
+function upgrade(d){
+  if(d.v===3||!d.o)return d;
+  const from=d.v===2?V2:OLD,remap=i=>Math.max(0,STAGES.findIndex(t=>t.name===from[i]));
+  d.S.stage=remap(d.S.stage);d.o[1]=String(remap(d.o[1]));
+  d.history=d.history.map(x=>{const y=JSON.parse(x);y.S.stage=remap(y.S.stage);return JSON.stringify(y)});
+  return d}
+function start(d){
+  if(d&&d.S)d=upgrade(d);
+  if(!d||!d.S||d.o.length!==ids.length){reset();return}
+  ids.forEach((i,k)=>{if($(i).type==='checkbox')$(i).checked=d.o[k];else $(i).value=d.o[k]});
+  ({S,phase,turn,last,winner,history}=d);sel=phase==='adv'||(phase==='dem'&&!cpu())?phase:null;
+  if(phase==='dem'&&cpu())toDem();
+  render()}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+</script>
+</body>
+</html>
